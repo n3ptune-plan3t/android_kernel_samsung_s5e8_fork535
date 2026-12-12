@@ -1,0 +1,77 @@
+name: Build F14 5G Kernel (m14x)
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: "Publish GitHub Release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          ref: lineage-23.2
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex \
+            git libelf-dev libssl-dev lld python3 python-is-python3 \
+            unzip zip device-tree-compiler cpio lz4
+
+      - name: Download AOSP Clang (r450784e)
+        run: |
+          mkdir -p "$HOME/clang-r450784e"
+          curl -fsSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android13-release/clang-r450784e.tar.gz" \
+            -o /tmp/clang.tar.gz
+          tar -xzf /tmp/clang.tar.gz -C "$HOME/clang-r450784e"
+          rm -f /tmp/clang.tar.gz
+          "$HOME/clang-r450784e/bin/clang" --version
+
+      - name: Build kernel (m14x_defconfig)
+        run: |
+          export PATH="$HOME/clang-r450784e/bin:$PATH"
+          export ARCH=arm64
+          export LLVM=1
+          export LLVM_IAS=1
+          make O=out m14x_defconfig
+          make -j$(nproc) O=out \
+            CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
+            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+
+      - name: Package AnyKernel3 & raw outputs
+        run: |
+          mkdir -p release_out
+          cp out/arch/arm64/boot/Image release_out/Image
+          find out/arch/arm64/boot -maxdepth 3 -name "*.dtb*" -exec cp {} release_out/ \; || true
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          cp out/arch/arm64/boot/Image AnyKernel3/Image
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/' AnyKernel3/anykernel.sh
+          sed -i 's/supported.versions=.*/supported.versions=/' AnyKernel3/anykernel.sh
+          sed -i 's|^BLOCK=.*|BLOCK=/dev/block/by-name/boot;|' AnyKernel3/anykernel.sh
+          cd AnyKernel3 && zip -r9 ../release_out/KernelSU-Next-v3.4.2-F14-m14x-${{ github.run_number }}.zip . -x ".git*" "README.md" "*placeholder"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: f14-kernel-m14x
+          path: release_out/*
+
+      - name: Create GitHub Release
+        if: ${{ inputs.create_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: f14-ksu-v3.4.2-r${{ github.run_number }}
+          name: "F14 5G Kernel (m14x) r${{ github.run_number }}"
+          files: release_out/*
