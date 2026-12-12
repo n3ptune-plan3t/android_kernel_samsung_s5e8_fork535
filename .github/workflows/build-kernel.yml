@@ -54,7 +54,8 @@ jobs:
         run: |
           mkdir -p release_out
           cp out/arch/arm64/boot/Image release_out/Image
-          find out/arch/arm64/boot -maxdepth 3 -name "*.dtb*" -exec cp {} release_out/ \; || true
+          cp out/arch/arm64/boot/dts/exynos/s5e8535.dtb release_out/ || true
+          cp out/arch/arm64/boot/dts/samsung/m14x/*.dtbo release_out/ || true
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
           cp out/arch/arm64/boot/Image AnyKernel3/Image
           sed -i 's/do.devicecheck=1/do.devicecheck=0/' AnyKernel3/anykernel.sh
