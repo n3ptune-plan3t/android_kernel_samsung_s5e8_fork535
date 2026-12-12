@@ -3,6 +3,10 @@ name: Build F14 5G Kernel (m14x)
 on:
   workflow_dispatch:
     inputs:
+      enable_ksu:
+        description: "Include KernelSU-Next (disable for clean Non-KSU build)"
+        type: boolean
+        default: true
       create_release:
         description: "Publish GitHub Release"
         type: boolean
@@ -44,6 +48,11 @@ jobs:
           export LLVM=1
           export LLVM_IAS=1
           make O=out m14x_defconfig
+          if [ "${{ inputs.enable_ksu }}" != "true" ]; then
+            ./scripts/config --file out/.config --disable CONFIG_KSU
+            make O=out olddefconfig
+          fi
+          grep -E "^(# )?CONFIG_KSU" out/.config || true
           make -j$(nproc) O=out \
             CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
             OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
@@ -61,18 +70,35 @@ jobs:
           sed -i 's/do.devicecheck=1/do.devicecheck=0/' AnyKernel3/anykernel.sh
           sed -i 's/supported.versions=.*/supported.versions=/' AnyKernel3/anykernel.sh
           sed -i 's|^BLOCK=.*|BLOCK=/dev/block/by-name/boot;|' AnyKernel3/anykernel.sh
-          cd AnyKernel3 && zip -r9 ../release_out/KernelSU-Next-v3.4.2-F14-m14x-${{ github.run_number }}.zip . -x ".git*" "README.md" "*placeholder"
+          if [ "${{ inputs.enable_ksu }}" = "true" ]; then
+            ZIP_NAME="KernelSU-Next-v3.4.2-F14-m14x-${{ github.run_number }}.zip"
+            echo "VARIANT=ksu" >> "$GITHUB_ENV"
+            echo "TAG_NAME=f14-ksu-v3.4.2-r${{ github.run_number }}" >> "$GITHUB_ENV"
+            echo "RELEASE_TITLE=F14 5G Kernel (m14x, KernelSU-Next) r${{ github.run_number }}" >> "$GITHUB_ENV"
+            echo "ARTIFACT_NAME=f14-kernel-m14x-ksu" >> "$GITHUB_ENV"
+          else
+            ZIP_NAME="NonKSU-F14-m14x-${{ github.run_number }}.zip"
+            echo "VARIANT=noksu" >> "$GITHUB_ENV"
+            echo "TAG_NAME=f14-noksu-r${{ github.run_number }}" >> "$GITHUB_ENV"
+            echo "RELEASE_TITLE=F14 5G Kernel (m14x, Non-KSU) r${{ github.run_number }}" >> "$GITHUB_ENV"
+            echo "ARTIFACT_NAME=f14-kernel-m14x-noksu" >> "$GITHUB_ENV"
+          fi
+          cd AnyKernel3 && zip -r9 "../release_out/${ZIP_NAME}" . -x ".git*" "README.md" "*placeholder"
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: f14-kernel-m14x
+          name: ${{ env.ARTIFACT_NAME }}
           path: release_out/*
 
       - name: Create GitHub Release
         if: ${{ inputs.create_release }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: f14-ksu-v3.4.2-r${{ github.run_number }}
-          name: "F14 5G Kernel (m14x) r${{ github.run_number }}"
+          tag_name: ${{ env.TAG_NAME }}
+          name: ${{ env.RELEASE_TITLE }}
+          body: |
+            Samsung Galaxy F14 5G (`SM-E146B` / `m14x`, Exynos 1330 `s5e8535`) Linux 5.10 kernel built with AOSP Clang r450784e (`m14x_defconfig`).
+            - Variant: `${{ env.VARIANT }}`
+            - Includes flashable AnyKernel3 zip, raw `Image`, `s5e8535.dtb`, and `m14x` `.dtbo` images.
           files: release_out/*
