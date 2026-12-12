@@ -31,7 +31,7 @@ jobs:
       - name: Download AOSP Clang (r450784e)
         run: |
           mkdir -p "$HOME/clang-r450784e"
-          curl -fsSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android13-release/clang-r450784e.tar.gz" \
+          curl -fsSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android-gs-bluejay-5.10-android13-qpr3/clang-r450784e.tar.gz" \
             -o /tmp/clang.tar.gz
           tar -xzf /tmp/clang.tar.gz -C "$HOME/clang-r450784e"
           rm -f /tmp/clang.tar.gz
